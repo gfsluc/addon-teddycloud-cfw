@@ -57,6 +57,7 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/* \
     && update-ca-certificates \
     && mkdir -p /teddycloud/data/ /teddycloud/data/www/ \
+    && rm -rf /teddycloud/data/www/custom_img /teddycloud/data/www/plugins \
     && ln -s /data/teddycloud/content /teddycloud/data/content \
     && ln -s /data/teddycloud/library /teddycloud/data/library \
     && ln -s /data/teddycloud/custom_img /teddycloud/data/www/custom_img \
@@ -89,7 +90,7 @@ LABEL \
     io.hass.description="${BUILD_DESCRIPTION}" \
     io.hass.arch="${BUILD_ARCH}" \
     io.hass.type="addon" \
-    io.hass.version=${BUILD_VERSION} \
+    io.hass.version="${BUILD_VERSION}" \
     maintainer="TeddyCloud CFW Add-on (based on mrueg/addon-teddycloud)" \
     org.opencontainers.image.title="${BUILD_NAME}" \
     org.opencontainers.image.description="${BUILD_DESCRIPTION}" \
@@ -98,6 +99,6 @@ LABEL \
     org.opencontainers.image.url="https://github.com/Oaradla/teddycloud_cfw" \
     org.opencontainers.image.source="https://github.com/${BUILD_REPOSITORY}" \
     org.opencontainers.image.documentation="https://github.com/Oaradla/teddycloud_cfw/blob/cfw/README.md" \
-    org.opencontainers.image.created=${BUILD_DATE} \
-    org.opencontainers.image.revision=${BUILD_REF} \
-    org.opencontainers.image.version=${BUILD_VERSION}
+    org.opencontainers.image.created="${BUILD_DATE}" \
+    org.opencontainers.image.revision="${BUILD_REF}" \
+    org.opencontainers.image.version="${BUILD_VERSION}"

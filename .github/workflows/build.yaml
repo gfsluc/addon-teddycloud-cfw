@@ -40,13 +40,13 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Read add-on metadata
         id: meta
         run: |
           python3 - << 'EOF'
-          import os, re
+          import datetime, os, re
 
           def get_scalar(text, key):
               m = re.search(rf'(?m)^{re.escape(key)}:\s*["\']?([^"\'\n#]+?)["\']?\s*$', text)
@@ -63,6 +63,7 @@ jobs:
           description = get_scalar(cfg_text, "description")
           version = get_scalar(cfg_text, "version")
           image_enabled = bool(get_scalar(cfg_text, "image"))
+          build_date = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
           m_from = re.search(rf'(?m)^\s+{re.escape(arch)}:\s*["\']?([^"\'\n]+?)["\']?\s*$', bld_text)
           if not m_from:
               raise SystemExit(f"Missing build_from.{arch} in teddycloud_cfw/build.yaml")
@@ -75,6 +76,7 @@ jobs:
               out.write(f"build_from={build_from}\n")
               out.write(f"owner={owner}\n")
               out.write(f"image_enabled={str(image_enabled).lower()}\n")
+              out.write(f"build_date={build_date}\n")
           EOF
 
       - name: Determine whether to push
@@ -92,21 +94,21 @@ jobs:
 
       - name: Set up QEMU
         if: matrix.arch == 'aarch64'
-        uses: docker/setup-qemu-action@v3
+        uses: docker/setup-qemu-action@v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
         if: steps.push.outputs.enabled == 'true'
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build (and optionally push) add-on image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: teddycloud_cfw
           file: teddycloud_cfw/Dockerfile
@@ -123,6 +125,6 @@ jobs:
             BUILD_VERSION=${{ steps.meta.outputs.version }}
             BUILD_REF=${{ github.sha }}
             BUILD_REPOSITORY=${{ github.repository }}
-            BUILD_DATE=${{ github.event.head_commit.timestamp }}
+            BUILD_DATE=${{ steps.meta.outputs.build_date }}
           cache-from: type=gha,scope=teddycloud-cfw-${{ matrix.arch }}
           cache-to: type=gha,mode=max,scope=teddycloud-cfw-${{ matrix.arch }}
