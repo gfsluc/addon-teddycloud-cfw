@@ -1,0 +1,37 @@
+#!/command/with-contenv bashio
+# shellcheck shell=bash
+# ==============================================================================
+# Home Assistant Community Add-on: TeddyCloud CFW
+# Runs TeddyCloud CFW
+# ==============================================================================
+
+bashio::log.info "Starting TeddyCloud CFW..."
+
+# Create the certs and config directories on every start (as upstream does),
+# so the symlinks in /teddycloud never dangle on existing installs.
+mkdir -p /config/teddycloud/certs/server /config/teddycloud/certs/server_tb2 \
+         /config/teddycloud/certs/client /config/teddycloud/config
+
+# Create the data directories on every start, so directories added in newer
+# versions (and the cache excluded from backups) exist on existing installs too.
+mkdir -p /data/teddycloud/content /data/teddycloud/library /data/teddycloud/custom_img \
+         /data/teddycloud/plugins /data/teddycloud/firmware /data/teddycloud/cache
+
+# Seed default tonies.json / tonieboxes.json only if missing so existing user files are preserved.
+if [[ -d /usr/share/teddycloud/config ]]; then
+    for file in tonies.json tonieboxes.json tonies.custom.json tonieboxes.custom.json; do
+        if [[ -f "/usr/share/teddycloud/config/${file}" && ! -e "/config/teddycloud/config/${file}" ]]; then
+            cp "/usr/share/teddycloud/config/${file}" "/config/teddycloud/config/${file}"
+        fi
+    done
+fi
+
+# Optional recovery mode to bypass Web UI login and network filters.
+if bashio::config.true 'disable_web_auth'; then
+    bashio::log.warning "Web UI login recovery mode enabled (TEDDYCLOUD_WEB_AUTH_DISABLE=1). Disable this option after recovery!"
+    export TEDDYCLOUD_WEB_AUTH_DISABLE=1
+fi
+
+cd /teddycloud || exit 1
+
+exec /usr/local/bin/teddycloud

@@ -1,0 +1,11 @@
+configuration:
+  disable_web_auth:
+    name: Disable Web UI login (recovery mode)
+    description: >-
+      Sets TEDDYCLOUD_WEB_AUTH_DISABLE=1 to bypass the optional Web UI login
+      and all network filters for recovery. Disable again immediately after
+      fixing your account.
+network:
+  80/tcp: TeddyCloud CFW Web Interface (HTTP)
+  443/tcp: TeddyCloud CFW Toniebox API (TLS)
+  8443/tcp: TeddyCloud CFW Web Interface (HTTPS)

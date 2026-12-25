@@ -1,0 +1,254 @@
+---
+name: Update Upstream TeddyCloud CFW
+
+# yamllint disable-line rule:truthy
+on:
+  schedule:
+    - cron: "0 4 * * *"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Optional upstream tag to update to (e.g. tc_v0.7.1-cfw.12)"
+        required: false
+        type: string
+        default: ""
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: update-upstream
+  cancel-in-progress: false
+
+jobs:
+  check:
+    name: Check upstream release
+    runs-on: ubuntu-latest
+    outputs:
+      update_needed: ${{ steps.check.outputs.update_needed }}
+      upstream_tag: ${{ steps.check.outputs.upstream_tag }}
+      addon_version: ${{ steps.check.outputs.addon_version }}
+      release_name: ${{ steps.check.outputs.release_name }}
+      release_url: ${{ steps.check.outputs.release_url }}
+      image_enabled: ${{ steps.check.outputs.image_enabled }}
+      owner: ${{ steps.check.outputs.owner }}
+      build_from_amd64: ${{ steps.check.outputs.build_from_amd64 }}
+      build_from_aarch64: ${{ steps.check.outputs.build_from_aarch64 }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Compare latest Oaradla/teddycloud_cfw release
+        id: check
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 - << 'EOF'
+          import json, os, re, urllib.request
+
+          def get_scalar(text, key):
+              m = re.search(rf'(?m)^{re.escape(key)}:\s*["\']?([^"\'\n#]+?)["\']?\s*$', text)
+              return m.group(1).strip() if m else ""
+
+          with open("teddycloud_cfw/Dockerfile", "r", encoding="utf-8") as f:
+              dockerfile = f.read()
+          m = re.search(r'ARG\s+TEDDYCLOUD_VERSION="([^"]+)"', dockerfile)
+          if not m:
+              raise SystemExit("Could not find ARG TEDDYCLOUD_VERSION in teddycloud_cfw/Dockerfile")
+          current_tag = m.group(1)
+
+          with open("teddycloud_cfw/config.yaml", "r", encoding="utf-8") as f:
+              cfg_text = f.read()
+          with open("teddycloud_cfw/build.yaml", "r", encoding="utf-8") as f:
+              bld_text = f.read()
+
+          def get_build_from(arch):
+              m_bf = re.search(rf'(?m)^\s+{re.escape(arch)}:\s*["\']?([^"\'\n]+?)["\']?\s*$', bld_text)
+              if not m_bf:
+                  raise SystemExit(f"Missing build_from.{arch} in teddycloud_cfw/build.yaml")
+              return m_bf.group(1).strip()
+
+          headers = {"User-Agent": "teddycloud-cfw-addon-updater"}
+          input_tag = os.environ.get("INPUT_TAG", "").strip()
+          if input_tag:
+              upstream_tag = input_tag
+              release_name = input_tag
+              release_url = f"https://github.com/Oaradla/teddycloud_cfw/releases/tag/{input_tag}"
+          else:
+              # Do NOT use /releases/latest because CFW releases are often marked as prerelease/alpha.
+              req = urllib.request.Request(
+                  "https://api.github.com/repos/Oaradla/teddycloud_cfw/releases?per_page=10",
+                  headers=headers,
+              )
+              with urllib.request.urlopen(req, timeout=20) as resp:
+                  releases = json.loads(resp.read().decode("utf-8"))
+              chosen = None
+              for rel in releases:
+                  if rel.get("draft"):
+                      continue
+                  tag = rel.get("tag_name", "")
+                  if tag.startswith("tc_v"):
+                      chosen = rel
+                      break
+              if not chosen:
+                  raise SystemExit("No non-draft tc_v* release found in Oaradla/teddycloud_cfw")
+              upstream_tag = chosen["tag_name"]
+              release_name = chosen.get("name") or upstream_tag
+              release_url = chosen.get("html_url") or f"https://github.com/Oaradla/teddycloud_cfw/releases/tag/{upstream_tag}"
+
+          addon_version = upstream_tag[len("tc_v"):] if upstream_tag.startswith("tc_v") else upstream_tag
+          update_needed = upstream_tag != current_tag
+          owner = "${{ github.repository_owner }}".lower()
+          image_enabled = bool(get_scalar(cfg_text, "image"))
+
+          print(f"Current tag: {current_tag} | Latest upstream tag: {upstream_tag} | Update needed: {update_needed}")
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"update_needed={str(update_needed).lower()}\n")
+              out.write(f"upstream_tag={upstream_tag}\n")
+              out.write(f"addon_version={addon_version}\n")
+              out.write(f"release_name={release_name}\n")
+              out.write(f"release_url={release_url}\n")
+              out.write(f"image_enabled={str(image_enabled).lower()}\n")
+              out.write(f"owner={owner}\n")
+              out.write(f"build_from_amd64={get_build_from('amd64')}\n")
+              out.write(f"build_from_aarch64={get_build_from('aarch64')}\n")
+          EOF
+
+  build-images:
+    name: Build updated image (${{ matrix.arch }})
+    needs: check
+    if: needs.check.outputs.update_needed == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+            build_from: ${{ needs.check.outputs.build_from_amd64 }}
+          - arch: aarch64
+            platform: linux/arm64
+            build_from: ${{ needs.check.outputs.build_from_aarch64 }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up QEMU
+        if: matrix.arch == 'aarch64'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: needs.check.outputs.image_enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build (and push if image enabled)
+        uses: docker/build-push-action@v6
+        with:
+          context: teddycloud_cfw
+          file: teddycloud_cfw/Dockerfile
+          platforms: ${{ matrix.platform }}
+          push: ${{ needs.check.outputs.image_enabled == 'true' }}
+          tags: |
+            ghcr.io/${{ needs.check.outputs.owner }}/teddycloud-cfw-${{ matrix.arch }}:${{ needs.check.outputs.addon_version }}
+            ghcr.io/${{ needs.check.outputs.owner }}/teddycloud-cfw-${{ matrix.arch }}:latest
+          build-args: |
+            BUILD_FROM=${{ matrix.build_from }}
+            BUILD_ARCH=${{ matrix.arch }}
+            BUILD_NAME=TeddyCloud CFW
+            BUILD_DESCRIPTION=TeddyCloud with Toniebox Custom Firmware (CFW) support
+            BUILD_VERSION=${{ needs.check.outputs.addon_version }}
+            TEDDYCLOUD_VERSION=${{ needs.check.outputs.upstream_tag }}
+            BUILD_REF=${{ github.sha }}
+            BUILD_REPOSITORY=${{ github.repository }}
+          cache-from: type=gha,scope=teddycloud-cfw-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=teddycloud-cfw-${{ matrix.arch }}
+
+  commit-update:
+    name: Commit updated add-on files
+    needs: [check, build-images]
+    if: needs.check.outputs.update_needed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Update Dockerfile, config.yaml, and CHANGELOG.md
+        env:
+          UPSTREAM_TAG: ${{ needs.check.outputs.upstream_tag }}
+          ADDON_VERSION: ${{ needs.check.outputs.addon_version }}
+          RELEASE_NAME: ${{ needs.check.outputs.release_name }}
+          RELEASE_URL: ${{ needs.check.outputs.release_url }}
+        run: |
+          python3 - << 'EOF'
+          import datetime, os, re
+
+          upstream_tag = os.environ["UPSTREAM_TAG"]
+          addon_version = os.environ["ADDON_VERSION"]
+          release_name = os.environ["RELEASE_NAME"]
+          release_url = os.environ["RELEASE_URL"]
+          today = datetime.date.today().isoformat()
+
+          # 1. Dockerfile
+          with open("teddycloud_cfw/Dockerfile", "r", encoding="utf-8") as f:
+              df = f.read()
+          df_new, count = re.subn(
+              r'(ARG\s+TEDDYCLOUD_VERSION=")[^"]+(")',
+              rf'\g<1>{upstream_tag}\2',
+              df,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("Failed to update TEDDYCLOUD_VERSION in Dockerfile")
+          with open("teddycloud_cfw/Dockerfile", "w", encoding="utf-8") as f:
+              f.write(df_new)
+
+          # 2. config.yaml
+          with open("teddycloud_cfw/config.yaml", "r", encoding="utf-8") as f:
+              cfg = f.read()
+          cfg_new, count = re.subn(
+              r'(?m)^(version:\s*)"?[^"\n]+"?$',
+              rf'\g<1>"{addon_version}"',
+              cfg,
+              count=1,
+          )
+          if count != 1:
+              raise SystemExit("Failed to update version in config.yaml")
+          with open("teddycloud_cfw/config.yaml", "w", encoding="utf-8") as f:
+              f.write(cfg_new)
+
+          # 3. CHANGELOG.md
+          entry = (
+              f"## {addon_version} ({today})\n\n"
+              f"- Upstream-Update auf [{release_name}]({release_url}) (`{upstream_tag}`)\n\n"
+          )
+          with open("teddycloud_cfw/CHANGELOG.md", "r", encoding="utf-8") as f:
+              cl = f.read()
+          if cl.startswith("# Changelog\n"):
+              cl_new = cl.replace("# Changelog\n\n", f"# Changelog\n\n{entry}", 1)
+              if cl_new == cl:
+                  cl_new = cl.replace("# Changelog\n", f"# Changelog\n\n{entry}", 1)
+          else:
+              cl_new = f"# Changelog\n\n{entry}{cl}"
+          with open("teddycloud_cfw/CHANGELOG.md", "w", encoding="utf-8") as f:
+              f.write(cl_new)
+          EOF
+
+      - name: Commit and push update
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add teddycloud_cfw/Dockerfile teddycloud_cfw/config.yaml teddycloud_cfw/CHANGELOG.md
+          git commit -m "chore: update TeddyCloud CFW to ${{ needs.check.outputs.addon_version }}"
+          git push origin main

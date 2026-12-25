@@ -1,0 +1,128 @@
+---
+name: Build
+
+# yamllint disable-line rule:truthy
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "teddycloud_cfw/**"
+      - ".github/workflows/build.yaml"
+  pull_request:
+    paths:
+      - "teddycloud_cfw/**"
+      - ".github/workflows/build.yaml"
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Push built images to GHCR"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    name: Build (${{ matrix.arch }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            platform: linux/amd64
+          - arch: aarch64
+            platform: linux/arm64
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read add-on metadata
+        id: meta
+        run: |
+          python3 - << 'EOF'
+          import os, re
+
+          def get_scalar(text, key):
+              m = re.search(rf'(?m)^{re.escape(key)}:\s*["\']?([^"\'\n#]+?)["\']?\s*$', text)
+              return m.group(1).strip() if m else ""
+
+          with open("teddycloud_cfw/config.yaml", "r", encoding="utf-8") as f:
+              cfg_text = f.read()
+          with open("teddycloud_cfw/build.yaml", "r", encoding="utf-8") as f:
+              bld_text = f.read()
+
+          arch = "${{ matrix.arch }}"
+          owner = "${{ github.repository_owner }}".lower()
+          name = get_scalar(cfg_text, "name")
+          description = get_scalar(cfg_text, "description")
+          version = get_scalar(cfg_text, "version")
+          image_enabled = bool(get_scalar(cfg_text, "image"))
+          m_from = re.search(rf'(?m)^\s+{re.escape(arch)}:\s*["\']?([^"\'\n]+?)["\']?\s*$', bld_text)
+          if not m_from:
+              raise SystemExit(f"Missing build_from.{arch} in teddycloud_cfw/build.yaml")
+          build_from = m_from.group(1).strip()
+
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"name={name}\n")
+              out.write(f"description={description}\n")
+              out.write(f"version={version}\n")
+              out.write(f"build_from={build_from}\n")
+              out.write(f"owner={owner}\n")
+              out.write(f"image_enabled={str(image_enabled).lower()}\n")
+          EOF
+
+      - name: Determine whether to push
+        id: push
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.publish }}" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = "push" ] && [ "${{ steps.meta.outputs.image_enabled }}" = "true" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up QEMU
+        if: matrix.arch == 'aarch64'
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        if: steps.push.outputs.enabled == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build (and optionally push) add-on image
+        uses: docker/build-push-action@v6
+        with:
+          context: teddycloud_cfw
+          file: teddycloud_cfw/Dockerfile
+          platforms: ${{ matrix.platform }}
+          push: ${{ steps.push.outputs.enabled == 'true' }}
+          tags: |
+            ghcr.io/${{ steps.meta.outputs.owner }}/teddycloud-cfw-${{ matrix.arch }}:${{ steps.meta.outputs.version }}
+            ghcr.io/${{ steps.meta.outputs.owner }}/teddycloud-cfw-${{ matrix.arch }}:latest
+          build-args: |
+            BUILD_FROM=${{ steps.meta.outputs.build_from }}
+            BUILD_ARCH=${{ matrix.arch }}
+            BUILD_NAME=${{ steps.meta.outputs.name }}
+            BUILD_DESCRIPTION=${{ steps.meta.outputs.description }}
+            BUILD_VERSION=${{ steps.meta.outputs.version }}
+            BUILD_REF=${{ github.sha }}
+            BUILD_REPOSITORY=${{ github.repository }}
+            BUILD_DATE=${{ github.event.head_commit.timestamp }}
+          cache-from: type=gha,scope=teddycloud-cfw-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=teddycloud-cfw-${{ matrix.arch }}

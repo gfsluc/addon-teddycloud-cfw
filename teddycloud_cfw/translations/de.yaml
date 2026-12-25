@@ -1,0 +1,11 @@
+configuration:
+  disable_web_auth:
+    name: Web-UI-Login deaktivieren (Wiederherstellungsmodus)
+    description: >-
+      Setzt TEDDYCLOUD_WEB_AUTH_DISABLE=1, um den optionalen Web-UI-Login und
+      alle Netzwerkfilter zur Wiederherstellung zu umgehen. Nach der Korrektur
+      sofort wieder deaktivieren.
+network:
+  80/tcp: TeddyCloud CFW Web-Oberfläche (HTTP)
+  443/tcp: TeddyCloud CFW Toniebox API (TLS)
+  8443/tcp: TeddyCloud CFW Web-Oberfläche (HTTPS)
