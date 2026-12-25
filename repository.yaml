@@ -1,4 +1,4 @@
 ---
 name: Home Assistant TeddyCloud CFW Add-on
-url: https://github.com/Oaradla/teddycloud_cfw
-maintainer: TeddyCloud CFW Add-on (based on mrueg/addon-teddycloud)
+url: https://github.com/gfsluc/addon-teddycloud-cfw
+maintainer: gfsluc (based on mrueg/addon-teddycloud)

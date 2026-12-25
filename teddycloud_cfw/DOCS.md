@@ -109,8 +109,8 @@ Wenn dieses Verzeichnis als eigenes GitHub-Repository betrieben wird, prüft der
 Standardmäßig baut Home Assistant das Add-on lokal auf dem Host (funktioniert sofort ohne externe Registry). Sobald du das Repo auf GitHub gepusht und den Workflow **Build** (mit `publish: true`) einmal ausgeführt hast:
 
 1. Stelle in den GitHub-Package-Einstellungen die beiden Pakete `teddycloud-cfw-amd64` und `teddycloud-cfw-aarch64` auf **Public**.
-2. Entferne in `teddycloud_cfw/config.yaml` das `#` vor `image:` und ersetze `<GITHUB_USER>` durch deinen GitHub-Benutzernamen in Kleinbuchstaben:
+2. Entferne in `teddycloud_cfw/config.yaml` das `#` vor `image:`:
    ```yaml
-   image: ghcr.io/<GITHUB_USER>/teddycloud-cfw-{arch}
+   image: ghcr.io/gfsluc/teddycloud-cfw-{arch}
    ```
 3. Ab dem nächsten Update lädt Home Assistant fertige Images direkt aus GHCR herunter, statt auf dem Raspberry Pi / Server selbst zu kompilieren.

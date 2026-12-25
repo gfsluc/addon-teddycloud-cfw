@@ -14,10 +14,12 @@ Home Assistant OS Add-on für [**Oaradla/teddycloud_cfw**](https://github.com/Oa
 
 ### Option A: Als GitHub-Add-on-Repository (empfohlen für Updates)
 
-1. Push dieses Verzeichnis in ein neues öffentliches GitHub-Repository (z. B. `https://github.com/<DEIN_USER>/addon-teddycloud-cfw`).
-2. In Home Assistant: **Einstellungen → Add-ons → Add-on-Store → ⋮ (oben rechts) → Repositories**.
-3. Füge die URL deines GitHub-Repositories hinzu.
-4. Installiere **TeddyCloud CFW** aus dem Store und starte es.
+1. Öffne in Home Assistant: **Einstellungen → Add-ons → Add-on-Store → ⋮ (oben rechts) → Repositories**.
+2. Füge diese URL hinzu:
+   ```text
+   https://github.com/gfsluc/addon-teddycloud-cfw
+   ```
+3. Installiere **TeddyCloud CFW** aus dem Store und starte es.
 
 ### Option B: Lokal als Local Add-on
 
