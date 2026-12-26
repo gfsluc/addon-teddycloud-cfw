@@ -71,7 +71,13 @@ jobs:
                   raise SystemExit(f"Missing build_from.{arch} in teddycloud_cfw/build.yaml")
               return m_bf.group(1).strip()
 
-          headers = {"User-Agent": "teddycloud-cfw-addon-updater"}
+          headers = {
+              "User-Agent": "teddycloud-cfw-addon-updater",
+              "Accept": "application/vnd.github+json",
+          }
+          gh_token = os.environ.get("GH_TOKEN", "").strip()
+          if gh_token:
+              headers["Authorization"] = f"Bearer {gh_token}"
           input_tag = os.environ.get("INPUT_TAG", "").strip()
           if input_tag:
               upstream_tag = input_tag
