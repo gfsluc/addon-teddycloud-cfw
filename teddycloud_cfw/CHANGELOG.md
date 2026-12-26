@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1-cfw.11-1 (2026-12-26)
+
+- **Fix (HA Ingress / Reverse Proxy):** `proxy_request_buffering on;` in `nginx.conf` aktiviert, damit eingehende `Transfer-Encoding: chunked`-`POST`-Requests mit bekanntem `Content-Length` an TeddyCloud (CycloneTCP) weitergeleitet werden (behebt `400 invalid value` beim Speichern von Einstellungen und Abbrüche bei Firmware-ZIP-Uploads).
+- **Fix (Upstream-Logs):** `upstream backend` von `localhost:80` auf `127.0.0.1:80` umgestellt, um unnötige IPv6-`[::1]`-`Connection refused`-Einträge im Add-on-Log zu vermeiden.
+
 ## 0.7.1-cfw.11 (2026-12-25)
 
 - Erstveröffentlichung des Home Assistant OS Add-ons **TeddyCloud CFW** auf Basis von `mrueg/addon-teddycloud`
